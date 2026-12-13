@@ -301,8 +301,15 @@ Ways to get what kaeru doesn't do yet.
 
 - Windows Terminal split panes: kaeru brings back the work of each pane, but as a tab of its
   own, because it doesn't know the layout yet. To join a tab back into another tab as a pane, go
-  to it, open the command palette with Ctrl+Shift+P, type `move pane`, and choose to move it to
-  the other tab. What runs in it, such as a resumed agent session, keeps running (verify).
+  to it, open the command palette with Ctrl+Shift+P, type `move pane`, and choose the entry
+  `Move pane` with the tab index of the other tab. What runs in it, such as a resumed agent
+  session, keeps running.
+- Tab names: a name that you give a tab in the terminal, such as with Rename tab in Windows
+  Terminal, doesn't come back, because the terminal doesn't share it with the programs in the
+  tab. To give a tab with an agent session a name that comes back, name the session in the agent
+  instead, with `/rename` in Claude Code. The agent shows that name as the tab's title when kaeru
+  resumes the session. A tab renamed in the terminal keeps its name and ignores the agent's.
+  Codex's way of naming a session works the same way (verify).
 
 ## Roadmap
 
