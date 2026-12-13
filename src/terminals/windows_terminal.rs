@@ -51,11 +51,16 @@ impl TerminalAdapter for WindowsTerminal {
         env.get("WT_PROFILE_ID").cloned()
     }
 
+    fn opens_tabs_together(&self) -> bool {
+        true
+    }
+
     fn reopen(&self, exe: Option<&Path>, tabs: &[TabToOpen]) -> Result<()> {
-        if tabs.is_empty() {
-            return Ok(());
+        let wt = wt_exe(exe);
+        for arguments in wt_command_lines(tabs) {
+            launch(&wt, &arguments)?;
         }
-        launch(&wt_exe(exe), &wt_arguments(tabs))
+        Ok(())
     }
 }
 
@@ -113,17 +118,33 @@ pub fn is_git_bash_launcher(process: &ProcInfo) -> bool {
     path.ends_with(r"\bin\bash.exe") && !path.ends_with(r"\usr\bin\bash.exe")
 }
 
-/// Returns the command line for `wt.exe` that opens the given tabs, in the
-/// most recently used window (`-w 0`). kaeru passes one tab at a time.
-fn wt_arguments(tabs: &[TabToOpen]) -> String {
-    let commands: Vec<String> = tabs.iter().map(new_tab).collect();
-    format!("-w 0 {}", commands.join(" ; "))
+/// The longest command line that kaeru gives `wt.exe`, in characters.
+/// Windows allows 32767, and this leaves room for the program's path.
+const MAX_COMMAND_LINE: usize = 30_000;
+
+/// Returns the command lines for `wt.exe` that open the given tabs, in the
+/// most recently used window (`-w 0`). It is one line, so that all the tabs
+/// go to the window that is in use when it runs, even if you click another
+/// one meanwhile, unless the tabs need more than one line. Then the lines
+/// run right after each other.
+fn wt_command_lines(tabs: &[TabToOpen]) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for command in tabs.iter().map(new_tab) {
+        match lines.last_mut() {
+            Some(line) if line.len() + 3 + command.len() <= MAX_COMMAND_LINE => {
+                line.push_str(" ; ");
+                line.push_str(&command);
+            }
+            _ => lines.push(format!("-w 0 {command}")),
+        }
+    }
+    lines
 }
 
 /// Returns the `new-tab` command for one tab. A plain tab starts its
 /// profile's own shell. A tab that runs something starts bash with the file
-/// that kaeru wrote for it, or else PowerShell, which goes to the folder and
-/// runs it.
+/// that kaeru wrote for it, or else PowerShell, which waits the tab's delay,
+/// goes to the folder and runs it.
 fn new_tab(tab: &TabToOpen) -> String {
     let mut command = format!("new-tab --title {}", quote(&tab.title));
     if let Some(profile) = &tab.profile {
@@ -138,7 +159,7 @@ fn new_tab(tab: &TabToOpen) -> String {
             quote(&rcfile.replace('\\', "/"))
         ));
     } else if !tab.run.is_empty() {
-        let script = base64(&utf16_le(&tab_script(&tab.cwd, &tab.run)));
+        let script = base64(&utf16_le(&tab_script(&tab.cwd, &tab.run, tab.delay_s)));
         let powershell = powershell(tab.shell.as_deref());
         command.push_str(&format!(" {powershell} -NoExit -EncodedCommand {script}"));
     }
@@ -182,10 +203,14 @@ fn quote(value: &str) -> String {
     format!("\"{}\"", value.replace(';', r"\;"))
 }
 
-/// Returns the PowerShell script that a tab runs: it goes to the folder, then
-/// runs the command.
-fn tab_script(cwd: &str, run: &[String]) -> String {
-    crate::shells::powershell_run_lines(cwd, run)
+/// Returns the PowerShell script that a tab runs: it waits `delay_s` seconds
+/// when that isn't 0, goes to the folder, then runs the command.
+fn tab_script(cwd: &str, run: &[String], delay_s: u64) -> String {
+    format!(
+        "{}{}",
+        crate::shells::powershell_wait_lines(delay_s),
+        crate::shells::powershell_run_lines(cwd, run)
+    )
 }
 
 /// Returns text as UTF-16 bytes, low byte first, which is how
@@ -369,32 +394,62 @@ mod tests {
     fn a_plain_tab_opens_with_its_profile_in_its_folder() {
         let plain = tab(r"C:\Users\demo\code\mobile-app", Some("powershell"), &[]);
         assert_eq!(
-            wt_arguments(&[plain]),
-            format!(
+            wt_command_lines(&[plain]),
+            [format!(
                 r#"-w 0 new-tab --title "mobile-app" -p "{PROFILE}" -d "C:\Users\demo\code\mobile-app""#
-            )
+            )]
         );
     }
 
     #[test]
     fn an_agent_tab_runs_powershell_with_the_encoded_script() {
         let agent = tab(r"C:\code", Some("pwsh"), &["claude", "--resume", ID]);
-        let script = base64(&utf16_le(&tab_script(r"C:\code", &agent.run)));
-        assert!(wt_arguments(&[agent]).ends_with(&format!(
+        let script = base64(&utf16_le(&tab_script(r"C:\code", &agent.run, 0)));
+        assert!(wt_command_lines(&[agent])[0].ends_with(&format!(
             r#"-d "C:\code" pwsh.exe -NoExit -EncodedCommand {script}"#
         )));
         assert_eq!(
-            tab_script(r"C:\code", &["claude".into(), "--resume".into(), ID.into()]),
+            tab_script(
+                r"C:\code",
+                &["claude".into(), "--resume".into(), ID.into()],
+                0
+            ),
             format!("Set-Location -LiteralPath 'C:\\code'\n& claude --resume {ID}")
+        );
+    }
+
+    #[test]
+    fn an_agent_tab_waits_its_delay_before_it_resumes() {
+        assert_eq!(
+            tab_script(r"C:\code", &["claude".into()], 2),
+            "Write-Host 'kaeru: this tab resumes its session in 2 seconds, after the tabs \
+             before it.'\nStart-Sleep -Seconds 2\nSet-Location -LiteralPath 'C:\\code'\n& claude"
         );
     }
 
     #[test]
     fn several_tabs_open_in_one_command() {
         let tabs = [tab(r"C:\a", None, &[]), tab(r"C:\b", None, &[])];
-        let arguments = wt_arguments(&tabs);
-        assert!(arguments.starts_with("-w 0 new-tab "));
-        assert_eq!(arguments.matches(" ; new-tab ").count(), 1);
+        let lines = wt_command_lines(&tabs);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].starts_with("-w 0 new-tab "));
+        assert_eq!(lines[0].matches(" ; new-tab ").count(), 1);
+    }
+
+    #[test]
+    fn many_tabs_are_split_into_command_lines_that_windows_allows() {
+        let agent = tab(r"C:\code", Some("powershell"), &["claude", "--resume", ID]);
+        let tabs = vec![agent; 100];
+        let lines = wt_command_lines(&tabs);
+        assert!(lines.len() > 1);
+        assert!(lines.iter().all(|line| line.len() <= MAX_COMMAND_LINE));
+        assert!(lines.iter().all(|line| line.starts_with("-w 0 new-tab ")));
+        let opened: usize = lines
+            .iter()
+            .map(|line| line.matches("new-tab ").count())
+            .sum();
+        assert_eq!(opened, 100);
+        assert!(wt_command_lines(&[]).is_empty());
     }
 
     #[test]
@@ -411,6 +466,7 @@ mod tests {
         let script = tab_script(
             r"C:\Users\demo\o'brien",
             &["my tool".into(), "--flag".into()],
+            0,
         );
         assert_eq!(
             script,

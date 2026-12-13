@@ -56,6 +56,10 @@ pub struct TabToOpen {
     /// that were in its window then join that window. Only terminals that
     /// tell kaeru their windows, such as Ghostty on macOS, set it.
     pub new_window: bool,
+    /// How many seconds the tab waits before it runs `run`, for terminals
+    /// that get all of a restore's tabs at once, so that their agents still
+    /// start one after another.
+    pub delay_s: u64,
 }
 
 /// Whether a terminal brings back its own tabs after it closed, with the
@@ -117,6 +121,15 @@ pub trait TerminalAdapter {
     /// pipes instead.
     fn gives_a_console(&self) -> bool {
         true
+    }
+
+    /// Returns whether kaeru gives the terminal all the tabs of a restore in
+    /// one `reopen` call, instead of one tab at a time. Windows Terminal puts
+    /// each new tab in the window used last, so tabs opened one at a time
+    /// would follow a window that you click meanwhile. Each tab that runs
+    /// something then waits its [`delay_s`](TabToOpen::delay_s) first.
+    fn opens_tabs_together(&self) -> bool {
+        false
     }
 
     /// Opens these tabs, in one window when the terminal supports it. `exe`

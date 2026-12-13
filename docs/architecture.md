@@ -315,7 +315,8 @@ does there that differs from the rest.
 A bash tab that ran an agent comes back as `bash --rcfile <file> -i`, where kaeru wrote `<file>`
 in the state folder's `run` folder. bash reads it instead of `~/.bashrc`: it reads the files
 that a login shell reads, as Git Bash starts bash, so that the tab is set up as usual and kaeru's
-line runs, then goes to the folder and runs the resume command. Once the agent ends, the tab is
+line runs, then waits its delay, if it has one (see [Windows Terminal](#windows-terminal)), goes
+to the folder and runs the resume command. Once the agent ends, the tab is
 an interactive bash. The tab stays one bash process from the terminal down, so that kaeru can
 find it in the process tree, and its command line names kaeru's file, so that it doesn't ask
 about waiting tabs. Windows Terminal and mintty both bring back bash tabs this way.
@@ -387,8 +388,13 @@ a tab only when the variable is set and its parent is the terminal, or the launc
 terminal started, so that a shell inside another program in the tab, such as a nested shell or
 an editor, isn't a tab of its own.
 
-kaeru reopens each tab with its own command, `wt.exe -w 0 new-tab ...`, in the window used last,
-so that the tabs open one at a time, as [Asking once](#asking-once) describes. A plain tab opens
+kaeru reopens all the tabs of a restore with one command, `wt.exe -w 0 new-tab ... ; new-tab ...`,
+in the window used last. Opened one at a time, each tab would go to the window used last when
+it opens, so a window that you click or tear off during the restore would get the tabs after
+it. Instead, each tab that runs an agent waits before it resumes it: a second more than the tab
+before it, with a line that says so, so that the agents still start one after another, as
+[Asking once](#asking-once) describes. A restore whose command line would be longer than Windows
+allows is split into a few commands, which run right after each other. A plain tab opens
 with its profile, from `WT_PROFILE_ID`, and its folder, so that its profile starts its shell. A
 tab that ran an agent starts PowerShell with `-EncodedCommand`, which goes to the folder and runs
 the agent's resume command, so that no path needs quoting twice. When the tab's shell was bash,
@@ -726,7 +732,9 @@ tabs that couldn't be opened. A session that never
 got a message has no conversation file, so its tab starts the agent fresh.
 
 The tabs come back one at a time, a second apart, because every tab starts a shell and maybe an
-agent, and starting them all at once can load a slower computer heavily. The terminal shows each
+agent, and starting them all at once can load a slower computer heavily. Windows Terminal is the
+exception: its tabs open together, and their agents start a second apart (see
+[Windows Terminal](#windows-terminal)). The terminal shows each
 new tab as it opens, so the picker's own lines, such as `Reopening 3 of 10`, are out of sight.
 So before it opens them, the picker writes the plan, each tab's number and folder, to the
 `reopening` file in the state folder, and `kaeru shell start` in each new tab takes its own line

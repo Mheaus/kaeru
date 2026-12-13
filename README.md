@@ -101,7 +101,9 @@ or when its shell last showed a prompt. When all the tabs ran in one terminal, t
 it; otherwise, each line does. Long folders are shortened from the left to fit the window.
 
 The tabs come back one at a time, about a second apart, so that a slower computer doesn't have
-to start every shell and agent at once. Each tab that comes back says how many are back, such as
+to start every shell and agent at once. In Windows Terminal, the tabs open together, so that
+they all go to the same window even if you click another one meanwhile, and their agent
+sessions resume a second apart. Each tab that comes back says how many are back, such as
 `kaeru: 3 of 10 tabs are back`, and the last one says that's all of them, so you know when to
 start typing. They come back in the order they were first opened. A
 tab you moved by dragging it comes back where it was first opened, not where you moved it,

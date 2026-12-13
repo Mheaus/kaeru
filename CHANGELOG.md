@@ -8,6 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), as rule 8
 
 ## [Unreleased]
 
+### Changed
+
+- In Windows Terminal, kaeru opens all the restored tabs at once, in the window used last, and
+  each tab with an agent session waits a second longer than the one before it to resume it, with
+  a line that says so. Before, a window that you clicked or tore off during the restore got the
+  tabs that opened after it.
+
 ### Fixed
 
 - With the `codex-no-daemon` option on, `codex` works again with a Codex older than 0.156, which

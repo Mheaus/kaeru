@@ -46,11 +46,11 @@ the one you work in.
 3. Close tab D, then open a new tab. `kaeru list` no longer shows D.
 4. Close the whole test terminal window.
 5. Open the test terminal again. The picker lists A, B and C, but not D.
-6. Press Enter: every tab starts checked, so the checked tabs come back, one about every
-   second, in the order they were first opened, while the picker's tab shows `Reopening 1 of 3`
-   and so on. Then the picker's tab closes, so that the test terminal has three tabs. A comes
-   back in its folder, B comes back with `claude --resume`, and C comes back with
-   `codex resume`, all in the test terminal and not in your main one.
+6. Press Enter: every tab starts checked, so the checked tabs come back together, in the order
+   they were first opened. Then the picker's tab closes, so that the test terminal has three
+   tabs. A comes back in its folder, B comes back with `claude --resume` at once, and C says
+   that it resumes its session in 1 second, then comes back with `codex resume`, all in the
+   test terminal and not in your main one.
 7. Run a command that fails, such as `Get-Item nothing-here`, in a tab with a prompt theme that
    shows failures, such as oh-my-posh or starship. The prompt shows the failure.
 8. Close the test terminal. The next time you're asked, press `a` to uncheck every tab, check
@@ -61,6 +61,10 @@ the one you work in.
    `(not remembered)`. Close the test terminal and open it again: the picker lists only G. Press
    Esc, run `kaeru list`, move to G under Waiting to come back, and press `x`: G is gone, and
    `kaeru` says that no tabs are waiting.
+10. Open three tabs with agent sessions in the test terminal, each with one message sent, and
+    close the test terminal. Open it again, press Enter in the picker, and at once click your
+    main terminal's window. All three tabs still open in the test terminal's window, and their
+    sessions resume a second apart.
 
 To test adopting, take out kaeru's line with `kaeru uninstall`, keeping the notes, and open
 three tabs in the test terminal: one PowerShell tab with Claude Code in some folder, with one

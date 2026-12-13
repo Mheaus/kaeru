@@ -553,8 +553,9 @@ const RUN_FILE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// so that a reopened tab runs an agent's resume command and then stays a
 /// bash to type in. It reads the files that a login shell reads, as Git Bash
 /// and terminals on macOS start bash, or `~/.bashrc` when there are none,
-/// then goes to the folder and runs the command.
-pub fn bash_run_script(cwd: &str, run: &[String]) -> String {
+/// waits `delay_s` seconds when that isn't 0, then goes to the folder and
+/// runs the command.
+pub fn bash_run_script(cwd: &str, run: &[String], delay_s: u64) -> String {
     format!(
         "# kaeru wrote this file, for bash to read instead of ~/.bashrc when it\n\
          # brings back a tab with its agent session. kaeru deletes it later.\n\
@@ -569,9 +570,37 @@ pub fn bash_run_script(cwd: &str, run: &[String]) -> String {
          done\n\
          [ -z \"$__kaeru_login\" ] && [ -f ~/.bashrc ] && . ~/.bashrc\n\
          unset __kaeru_login __kaeru_file\n\
-         {}\n",
+         {}{}\n",
+        bash_wait_line(delay_s),
         bash_run_line(cwd, run)
     )
+}
+
+/// Returns the bash line that says how long the tab waits and then waits,
+/// with its line break, or nothing when it doesn't wait.
+fn bash_wait_line(delay_s: u64) -> String {
+    if delay_s == 0 {
+        return String::new();
+    }
+    format!("echo 'kaeru: {}'; sleep {delay_s}\n", wait_message(delay_s))
+}
+
+/// Returns the PowerShell lines that say how long the tab waits and then
+/// wait, with their line break, or nothing when it doesn't wait.
+pub fn powershell_wait_lines(delay_s: u64) -> String {
+    if delay_s == 0 {
+        return String::new();
+    }
+    format!(
+        "Write-Host 'kaeru: {}'\nStart-Sleep -Seconds {delay_s}\n",
+        wait_message(delay_s)
+    )
+}
+
+/// Returns what a tab that waits before it runs its command says.
+fn wait_message(delay_s: u64) -> String {
+    let unit = if delay_s == 1 { "second" } else { "seconds" };
+    format!("this tab resumes its session in {delay_s} {unit}, after the tabs before it.")
 }
 
 /// Returns the bash line that goes to the folder, then runs the command, if
@@ -668,7 +697,12 @@ fn bash_word(word: &str) -> String {
 /// # Errors
 ///
 /// Fails when the folder or the file can't be written.
-pub fn write_bash_run_file(state: &Path, cwd: &str, run: &[String]) -> Result<PathBuf> {
+pub fn write_bash_run_file(
+    state: &Path,
+    cwd: &str,
+    run: &[String],
+    delay_s: u64,
+) -> Result<PathBuf> {
     let folder = state.join("run");
     std::fs::create_dir_all(&folder)
         .with_context(|| format!("can't create {}", folder.display()))?;
@@ -689,7 +723,7 @@ pub fn write_bash_run_file(state: &Path, cwd: &str, run: &[String]) -> Result<Pa
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
     let file = folder.join(format!("{RUN_FILE_PREFIX}{now}.sh"));
-    std::fs::write(&file, bash_run_script(cwd, run))
+    std::fs::write(&file, bash_run_script(cwd, run, delay_s))
         .with_context(|| format!("can't write {}", file.display()))?;
     Ok(file)
 }
@@ -959,12 +993,18 @@ mod tests {
         let script = bash_run_script(
             r"C:\Users\demo\code\it's here",
             &["claude".into(), "--resume".into(), "a b".into()],
+            0,
         );
         assert!(
             script.ends_with(
                 "cd -- 'C:\\Users\\demo\\code\\it'\\''s here' && claude --resume 'a b'\n"
             )
         );
+        let waits = bash_run_script("/home/demo/code/api-server", &["claude".into()], 2);
+        assert!(waits.ends_with(
+            "echo 'kaeru: this tab resumes its session in 2 seconds, after the tabs before it.'; \
+             sleep 2\ncd -- /home/demo/code/api-server && claude\n"
+        ));
         assert!(script.contains(". /etc/profile"));
         assert!(script.is_ascii());
     }
@@ -989,6 +1029,7 @@ mod tests {
             dir.path(),
             &folder.display().to_string(),
             &["echo".into(), "resumed".into()],
+            0,
         )
         .unwrap();
         // A HOME without login files, so that only kaeru's file runs.
@@ -1119,6 +1160,7 @@ mod tests {
             shell_exe: None,
             rcfile: None,
             new_window: false,
+            delay_s: 0,
         };
         let resume = ["claude", "--resume", "00000000-0000-4000-8000-000000000001"];
         assert_eq!(

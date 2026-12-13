@@ -205,9 +205,12 @@ fn same_terminal(a: &TerminalRef, b: &TerminalRef) -> bool {
 }
 
 /// Reopens tabs one at a time, each in the terminal it came from, with a
-/// pause between them, and returns how many came back. The waiting notes of
-/// tabs that weren't chosen are deleted first, which forgets them. A chosen
-/// tab's notes are deleted just before the tab opens, so that the new tab
+/// pause between them, and returns how many came back. A terminal that opens
+/// tabs together, such as Windows Terminal, gets its tabs that follow each
+/// other in one go instead, and each of them that runs something waits a
+/// pause longer than the one before it. The waiting notes of tabs that
+/// weren't chosen are deleted first, which forgets them. A chosen tab's
+/// notes are deleted just before the tab opens, so that the new tab
 /// doesn't ask about them again, and so that the tabs not opened yet keep
 /// waiting if kaeru is stopped partway. The notes of tabs that couldn't be
 /// opened are written back, so that those tabs keep waiting.
@@ -240,57 +243,83 @@ fn reopen(store: &Store, waiting: &[StoredNote], tabs: &[&Tab]) -> Result<usize>
         store.log(&format!("{error:#}"));
     }
     let adapters = terminals::all();
+    let adapter_of = |tab: &Tab| {
+        adapters
+            .iter()
+            .find(|adapter| adapter.id() == tab.terminal.adapter)
+    };
+    let together = |tab: &Tab| adapter_of(tab).is_some_and(|adapter| adapter.opens_tabs_together());
     let mut opened = 0;
     let mut failure = None;
-    for (number, tab) in tabs.iter().enumerate() {
-        if number > 0 {
+    for (batch_number, batch) in batches(&tabs, |a, b| {
+        together(a) && same_terminal(&a.terminal, &b.terminal)
+    })
+    .into_iter()
+    .enumerate()
+    {
+        if batch_number > 0 {
             std::thread::sleep(PAUSE);
         }
-        // A shell note keeps the folder its tab was last in, in case the tab
-        // can't open and the note is written back.
-        let notes: Vec<Note> = tab
-            .notes
-            .iter()
-            .map(|&index| {
+        let first = tabs[batch[0]];
+        let mut opens = Vec::new();
+        let mut notes = Vec::new();
+        let mut delay_s = 0;
+        for &number in &batch {
+            let tab = tabs[number];
+            // A shell note keeps the folder its tab was last in, in case the
+            // tab can't open and the note is written back.
+            notes.extend(tab.notes.iter().map(|&index| {
                 let mut note = waiting[index].note.clone();
                 if let Note::Shell(shell) = &mut note {
                     shell.cwd = store::last_seen(&waiting[index]).cwd;
                 }
                 note
-            })
-            .collect();
-        for &index in &tab.notes {
-            store.remove(&waiting[index]);
+            }));
+            for &index in &tab.notes {
+                store.remove(&waiting[index]);
+            }
+            if !Path::new(&tab.cwd).is_dir() {
+                println!("Not reopened, because its folder is gone: {}", tab.cwd);
+                continue;
+            }
+            println!(
+                "Reopening {} of {}: {}",
+                number + 1,
+                tabs.len(),
+                folder_name(&tab.cwd)
+            );
+            let mut open = tab_to_open(tab);
+            open.new_window = own_window[number];
+            // Tabs that open together start their agents one after another,
+            // a pause apart, as tabs that open one at a time do.
+            if together(tab) && !open.run.is_empty() {
+                open.delay_s = delay_s;
+                delay_s += PAUSE.as_secs();
+            }
+            if runs_in_bash(&open, &tab.terminal) {
+                shells::write_bash_run_file(store.dir(), &open.cwd, &open.run, open.delay_s).map(
+                    |file| {
+                        open.rcfile = Some(file.display().to_string());
+                    },
+                )?;
+            }
+            opens.push(open);
         }
-        if !Path::new(&tab.cwd).is_dir() {
-            println!("Not reopened, because its folder is gone: {}", tab.cwd);
+        if opens.is_empty() {
             continue;
         }
-        println!(
-            "Reopening {} of {}: {}",
-            number + 1,
-            tabs.len(),
-            folder_name(&tab.cwd)
-        );
-        let id = tab.terminal.adapter.as_str();
-        let result = match adapters.iter().find(|adapter| adapter.id() == id) {
+        let result = match adapter_of(first) {
             Some(adapter) => {
-                let exe = tab.terminal.exe.as_deref().map(Path::new);
-                let mut open = tab_to_open(tab);
-                open.new_window = own_window[number];
-                if runs_in_bash(&open, &tab.terminal) {
-                    shells::write_bash_run_file(store.dir(), &open.cwd, &open.run).map(|file| {
-                        open.rcfile = Some(file.display().to_string());
-                    })?;
-                }
-                adapter.reopen(exe, &[open])
+                let exe = first.terminal.exe.as_deref().map(Path::new);
+                adapter.reopen(exe, &opens)
             }
             None => Err(anyhow::anyhow!(
-                "this version of kaeru doesn't know the terminal {id}"
+                "this version of kaeru doesn't know the terminal {}",
+                first.terminal.adapter
             )),
         };
         match result {
-            Ok(()) => opened += 1,
+            Ok(()) => opened += opens.len(),
             Err(error) => {
                 for note in &notes {
                     let _ = store.save(note);
@@ -303,6 +332,22 @@ fn reopen(store: &Store, waiting: &[StoredNote], tabs: &[&Tab]) -> Result<usize>
         println!("Reopened {}.", count(opened));
     }
     failure.map_or(Ok(opened), Err)
+}
+
+/// Returns the numbers of `tabs` in groups to open together, in order: a tab
+/// joins the group before it when `joins` says so for the group's last tab
+/// and it, and starts a group of its own otherwise.
+fn batches<T>(tabs: &[T], joins: impl Fn(&T, &T) -> bool) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for number in 0..tabs.len() {
+        match groups.last_mut() {
+            Some(group) if joins(&tabs[group[group.len() - 1]], &tabs[number]) => {
+                group.push(number);
+            }
+            _ => groups.push(vec![number]),
+        }
+    }
+    groups
 }
 
 /// Returns the tabs in the order to open them, with the tabs of each window
@@ -371,6 +416,7 @@ fn tab_to_open(tab: &Tab) -> TabToOpen {
         shell_exe: tab.agent.as_ref().and_then(|note| note.shell_exe.clone()),
         rcfile: None,
         new_window: false,
+        delay_s: 0,
     }
 }
 
@@ -1101,6 +1147,18 @@ fn count(tabs: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tabs_that_follow_each_other_in_a_terminal_that_opens_them_together_are_one_batch() {
+        // Each letter stands for a tab's terminal; capitals open together.
+        let tabs = ['W', 'W', 'm', 'm', 'W', 'X', 'X'];
+        let joins = |a: &char, b: &char| a.is_uppercase() && a == b;
+        assert_eq!(
+            batches(&tabs, joins),
+            [vec![0, 1], vec![2], vec![3], vec![4], vec![5, 6]]
+        );
+        assert!(batches(&[] as &[char], joins).is_empty());
+    }
 
     #[test]
     fn a_tab_is_named_after_its_folder() {

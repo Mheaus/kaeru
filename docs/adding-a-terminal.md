@@ -2,7 +2,7 @@
 
 A terminal adapter teaches kaeru about one terminal app. The `TerminalAdapter` trait in
 [src/terminals/mod.rs](../src/terminals/mod.rs) defines it, and its doc comments are the exact
-contract. In short, an adapter answers seven questions:
+contract. In short, an adapter answers eight questions:
 
 1. Is this shell running in me? `find` gets the shell's environment variables and its process
    lineage (the shell first, then its parent, and so on), and returns the terminal's process if
@@ -14,7 +14,8 @@ contract. In short, an adapter answers seven questions:
    window when possible, each after the tabs already there.
    It also gets the terminal's executable from the notes, so that the tabs come back in the same
    copy of the terminal. kaeru calls it once per tab, in the order the tabs were first opened,
-   with a pause between, so that many tabs don't load the computer all at once.
+   with a pause between, so that many tabs don't load the computer all at once, unless the
+   terminal opens tabs together (question 8).
 4. Does a tab keep its id when I restore my own session? `tab_id` returns that id. It is
    optional.
 5. Which of my profiles does this tab use? `profile` returns it, for terminals that have
@@ -27,6 +28,11 @@ contract. In short, an adapter answers seven questions:
    that kaeru also reopens the tabs that iTerm2 didn't bring back, as
    [the architecture](architecture.md#terminals-that-restore-their-own-tabs) describes. It is
    optional, and `Never` by default.
+8. Do I put each new tab in the window used last? `opens_tabs_together` says yes for Windows
+   Terminal. kaeru then gives `reopen` all the tabs of a restore at once, so that a window you
+   click meanwhile can't draw the later tabs into it, and sets each tab's `delay_s`, a second
+   more for each tab that runs something, for the tab to wait before it runs it, so that the
+   agents still start one after another. It is optional, and no by default.
 
 `id` is the adapter's name in notes, and `name` is what the picker shows.
 
