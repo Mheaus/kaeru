@@ -120,6 +120,16 @@ pub fn is_shared_server(arguments: &[String]) -> bool {
         && own.iter().any(|argument| argument == "--managed-daemon")
 }
 
+/// Returns whether Codex's `--help` lists the `--no-daemon` option, which
+/// Codex 0.156 added. Only an option line counts, not the word in a sentence.
+/// The shell functions that add the option check it the same way.
+pub fn help_has_no_daemon(help: &str) -> bool {
+    help.lines().any(|line| {
+        line.starts_with(char::is_whitespace)
+            && line.split_whitespace().next() == Some("--no-daemon")
+    })
+}
+
 /// Returns the folder that a Codex window works in: the one that its `--cd`
 /// (`-C`) option names, or else the folder that its process works in.
 pub fn window_folder(arguments: &[String], cwd: Option<&Path>) -> Option<PathBuf> {
@@ -565,6 +575,35 @@ mod tests {
             "node",
             "/usr/lib/node_modules/@openai/codex/bin/codex.js"
         ])));
+    }
+
+    #[test]
+    fn only_an_option_line_of_the_help_names_no_daemon() {
+        assert!(help_has_no_daemon(
+            "Options:
+      --no-alt-screen
+      --no-daemon
+          Run without it
+"
+        ));
+        assert!(help_has_no_daemon(
+            "Options:
+      --no-daemon  Run without it
+"
+        ));
+        assert!(!help_has_no_daemon(
+            "Options:
+      --no-alt-screen
+"
+        ));
+        assert!(!help_has_no_daemon(
+            "Rerun with --no-daemon to skip it.
+"
+        ));
+        assert!(!help_has_no_daemon(
+            "      --no-daemon-ish
+"
+        ));
     }
 
     #[test]

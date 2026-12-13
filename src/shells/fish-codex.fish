@@ -12,6 +12,20 @@ if test -n "$__kaeru_cwd_file"
                     return
             end
         end
-        command codex --no-daemon $argv
+        # Codex before 0.156 has no --no-daemon and stops at it, but it has
+        # no shared server either. Its help says once per tab.
+        if not set -q __kaeru_codex_no_daemon
+            set -l help (command codex --help 2>/dev/null)
+            if string match -qr '^\s+--no-daemon(\s|$)' -- $help
+                set -g __kaeru_codex_no_daemon yes
+            else if test -n "$help"
+                set -g __kaeru_codex_no_daemon no
+            end
+        end
+        if test "$__kaeru_codex_no_daemon" = yes
+            command codex --no-daemon $argv
+        else
+            command codex $argv
+        end
     end
 end

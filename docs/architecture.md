@@ -273,11 +273,15 @@ Check them again when Codex changes how its windows, sessions or hooks work.
 - Codex's remote control needs the shared server.
 
 So kaeru recommends `--no-daemon`. A session then runs in its window, and the hook finds the tab
-exactly, after `/new` and `/resume` too. When the `codex-no-daemon` option is on, the PowerShell
-snippet adds a `codex` function to the tabs that kaeru tracks. It adds `--no-daemon` when Codex
+exactly, after `/new` and `/resume` too. When the `codex-no-daemon` option is on, the snippet
+of each shell adds a `codex` function to the tabs that kaeru tracks. It adds `--no-daemon` when Codex
 opens its interactive screen, that is, with no subcommand or with `resume`, `fork` or `agents`,
 and runs other Codex commands as they are, because `codex remote-control` reads the flag
-differently.
+differently. Codex 0.156 added `--no-daemon`, and an older Codex stops at it, but has no shared
+server either. So the first time it runs in a tab, the function reads `codex --help`, keeps
+whether an option line names `--no-daemon`, and adds the flag only then. A tab that was open
+while Codex was updated keeps the old answer until it is replaced. `kaeru doctor` reads the help
+the same way (`codex::help_has_no_daemon`) and says when the flag is missing.
 
 For a session that the server runs, kaeru looks for the window that shows it
 (`codex::window_of`), with these clues, in this order:
@@ -905,6 +909,6 @@ These hold everywhere in the code. Breaking one is a bug.
 - kaeru puts one command on the PATH, `kaeru`, and everything else is a subcommand, to avoid
   clashing with commands that other tools install. The one exception is the `codex` function,
   which you opt into in `kaeru install`. It only runs Codex itself, with `--no-daemon` added for
-  Codex's interactive screen.
+  Codex's interactive screen when Codex has that option.
 - kaeru runs whenever a shell or an agent session starts, so it has to be fast. It reads process
   information from each OS's native process APIs, not from slower layers such as WMI.

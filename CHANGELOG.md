@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), as rule 8
 
 ## [Unreleased]
 
+### Fixed
+
+- With the `codex-no-daemon` option on, `codex` works again with a Codex older than 0.156, which
+  stopped at the unknown `--no-daemon`. kaeru adds it only when Codex lists it in its help, and
+  `kaeru doctor` says when your Codex lacks it.
+
 ## [0.1.15] - 2026-12-06
 
 ### Fixed

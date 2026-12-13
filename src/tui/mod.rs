@@ -920,7 +920,7 @@ pub fn resume(shell: Option<Shell>) -> Result<ExitCode> {
 /// Windows, the program is looked up on the PATH with the extensions in
 /// `PATHEXT`, because agents that npm installs are `.cmd` files, which run
 /// through `cmd.exe`.
-fn command_for(words: &[String]) -> Result<std::process::Command> {
+pub(crate) fn command_for(words: &[String]) -> Result<std::process::Command> {
     let (program, arguments) = words.split_first().context("there is nothing to run")?;
     if cfg!(windows)
         && let Some(found) = find_program(program)

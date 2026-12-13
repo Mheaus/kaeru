@@ -14,6 +14,22 @@ if [ -n "${__kaeru_cwd_file:-}" ]; then
                 ;;
             esac
         done
-        command codex --no-daemon "$@"
+        # Codex before 0.156 has no --no-daemon and stops at it, but it has
+        # no shared server either. Its help says once per tab.
+        if [ -z "${__kaeru_codex_no_daemon:-}" ]; then
+            local help
+            help=$(command codex --help 2>/dev/null)
+            if printf '%s\n' "$help" |
+                command grep -Eq '^[[:space:]]+--no-daemon([[:space:]]|$)'; then
+                __kaeru_codex_no_daemon=yes
+            elif [ -n "$help" ]; then
+                __kaeru_codex_no_daemon=no
+            fi
+        fi
+        if [ "${__kaeru_codex_no_daemon:-}" = yes ]; then
+            command codex --no-daemon "$@"
+        else
+            command codex "$@"
+        fi
     }
 fi

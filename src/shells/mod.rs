@@ -1481,24 +1481,36 @@ mod tests {
 
     /// Runs the snippet's Codex function in Windows PowerShell, with a
     /// stand-in for Codex that prints what it reads and its arguments, and
-    /// returns what it printed. The PATH holds only the stand-in and Windows,
-    /// so that a real Codex can't run. The stand-in is both a script and a
-    /// batch file, because PowerShell may pick either one, as it does for the
-    /// npm package's `codex.ps1` and `codex.cmd`.
+    /// returns what it printed. The stand-in's help lists `--no-daemon` when
+    /// `has_flag` is true, as Codex 0.156 and later do. The PATH holds only
+    /// the stand-in and Windows, so that a real Codex can't run. The stand-in
+    /// is both a script and a batch file, because PowerShell may pick either
+    /// one, as it does for the npm package's `codex.ps1` and `codex.cmd`.
     #[cfg(windows)]
-    fn run_codex_function(calls: &str) -> String {
+    fn run_codex_function(has_flag: bool, calls: &str) -> String {
         let dir = tempfile::tempdir().unwrap();
+        let option = if has_flag {
+            "--no-daemon"
+        } else {
+            "--no-alt-screen"
+        };
         std::fs::write(
             dir.path().join("codex.ps1"),
-            "foreach ($line in $input) { \"in:$line\" }\r\n\
-             foreach ($argument in $args) { \"arg:$argument\" }\r\n",
+            format!(
+                "if ($args[0] -eq '--help') {{ 'Options:'; '      {option}'; return }}\r\n\
+                 foreach ($line in $input) {{ \"in:$line\" }}\r\n\
+                 foreach ($argument in $args) {{ \"arg:$argument\" }}\r\n"
+            ),
         )
         .unwrap();
         std::fs::write(
             dir.path().join("codex.cmd"),
-            "@echo off\r\n\
-             for /f \"delims=\" %%l in ('findstr \"^\"') do echo in:%%l\r\n\
-             :next\r\nif \"%~1\"==\"\" goto :eof\r\necho arg:%~1\r\nshift\r\ngoto next\r\n",
+            format!(
+                "@echo off\r\n\
+                 if \"%~1\"==\"--help\" (echo Options:& echo       {option}& goto :eof)\r\n\
+                 for /f \"delims=\" %%l in ('findstr \"^\"') do echo in:%%l\r\n\
+                 :next\r\nif \"%~1\"==\"\" goto :eof\r\necho arg:%~1\r\nshift\r\ngoto next\r\n"
+            ),
         )
         .unwrap();
         let function = powershell_snippet(&Config {
@@ -1630,6 +1642,7 @@ mod tests {
     #[test]
     fn the_codex_function_adds_no_daemon_only_for_the_interactive_screen() {
         let printed = run_codex_function(
+            true,
             "'1'; codex\n\
              '2'; codex resume --last\n\
              '3'; codex exec 'fix the tests'\n\
@@ -1646,6 +1659,103 @@ mod tests {
              5\narg:--remote\narg:ws://localhost:1\n\
              6\nin:fix the tests\narg:exec\narg:-"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_codex_function_leaves_out_no_daemon_for_a_codex_without_it() {
+        let printed = run_codex_function(false, "'1'; codex\n'2'; codex resume --last");
+        assert_eq!(printed.trim_end(), "1\n2\narg:resume\narg:--last");
+    }
+
+    /// Runs `script` in `shell`, which `args` start in the `-c` mode, with a
+    /// temporary folder as the script's last argument. The folder holds
+    /// `function` as `codex.sh`, and a stand-in for Codex whose help lists
+    /// `--no-daemon` when `has_flag` is true. The script goes to the folder,
+    /// loads the function in a tracked tab, runs `codex resume --last` and
+    /// `codex exec x`, and prints the function's answer. Returns that answer
+    /// and the stand-in's calls, one per line.
+    fn run_unix_codex_function(
+        shell: &Path,
+        args: &[&str],
+        function: &str,
+        script: &str,
+        has_flag: bool,
+    ) -> (String, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let option = if has_flag {
+            "--no-daemon"
+        } else {
+            "--no-alt-screen"
+        };
+        let stand_in = dir.path().join("codex");
+        std::fs::write(
+            &stand_in,
+            format!(
+                "#!/bin/sh\n\
+                 if [ \"$1\" = --help ]; then printf 'Options:\n      {option}  Run it\n'; exit; fi\n\
+                 echo \"$*\" >>calls\n"
+            ),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::write(dir.path().join("codex.sh"), function).unwrap();
+        let output = std::process::Command::new(shell)
+            .args(args)
+            .arg(script)
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        let answer = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap_or_default();
+        (answer, calls)
+    }
+
+    #[test]
+    fn the_unix_codex_functions_add_no_daemon_only_when_codex_has_it() {
+        let config = Config {
+            codex_no_daemon: true,
+            ..Config::default()
+        };
+        let posix = with_codex_function("", &config);
+        // bash and zsh name the first argument after the script `$0`.
+        let posix_script = "cd \"$0\" && PATH=\"$PWD:$PATH\" && __kaeru_cwd_file=tracked \
+             && . ./codex.sh && codex resume --last && codex exec x \
+             && echo \"$__kaeru_codex_no_daemon\"";
+        let fish = fish_snippet(&config)[FISH.len()..].to_string();
+        let fish_script = "cd $argv[1]; and set -gx PATH $PWD $PATH; \
+             and set -g __kaeru_cwd_file tracked; and source codex.sh; \
+             and codex resume --last; and codex exec x; and echo $__kaeru_codex_no_daemon";
+        let mut shells = Vec::new();
+        if let Some(bash) = test_bash() {
+            shells.push((
+                bash,
+                vec!["--norc", "--noprofile", "-c"],
+                &posix,
+                posix_script,
+            ));
+        }
+        if let Some(zsh) = test_zsh() {
+            shells.push((zsh, vec!["-f", "-c"], &posix, posix_script));
+        }
+        if let Some(fish_shell) = test_fish() {
+            shells.push((fish_shell, vec!["--no-config", "-c"], &fish, fish_script));
+        }
+        for (shell, args, function, script) in shells {
+            for (has_flag, answer, calls) in [
+                (true, "yes", "--no-daemon resume --last\nexec x\n"),
+                (false, "no", "resume --last\nexec x\n"),
+            ] {
+                let (shown, called) =
+                    run_unix_codex_function(&shell, &args, function, script, has_flag);
+                assert_eq!(shown, answer, "{}", shell.display());
+                assert_eq!(called, calls, "{}", shell.display());
+            }
+        }
     }
 
     #[test]

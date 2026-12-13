@@ -15,8 +15,17 @@ if ($global:__kaeru_cwd_file) {
         $asItIs = $args | Where-Object {
             $_ -is [string] -and ($_ -ceq '--no-daemon' -or $_ -clike '--remote*' -or $oneOff -ccontains $_)
         }
+        # Codex before 0.156 has no --no-daemon and stops at it, but it has
+        # no shared server either. Its help says once per tab.
+        if (-not $asItIs -and $null -eq $global:__kaeru_codex_no_daemon) {
+            $help = try { & $codex --help 2>$null } catch { $null }
+            if ($help) {
+                $global:__kaeru_codex_no_daemon =
+                    [bool]($help | Where-Object { "$_" -cmatch '^\s+--no-daemon(\s|$)' })
+            }
+        }
         # @() keeps a single argument a list, which splatting needs.
-        $arguments = @(if ($asItIs) { $args } else { @('--no-daemon') + $args })
+        $arguments = @(if ($asItIs -or -not $global:__kaeru_codex_no_daemon) { $args } else { @('--no-daemon') + $args })
         if ($MyInvocation.ExpectingInput) {
             $input | & $codex @arguments
         } else {

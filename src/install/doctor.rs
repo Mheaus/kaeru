@@ -291,14 +291,23 @@ fn check_hooks(report: &mut Checklist, files: &[super::HookFile]) {
 
 /// Says how kaeru knows which tab a Codex session is in: exactly, when tabs
 /// start Codex with `--no-daemon`, or else from when and where the session
-/// started.
+/// started. A Codex too old for `--no-daemon` starts without it, and has no
+/// shared server either.
 fn check_codex_mode(report: &mut Checklist) {
     if Store::open().is_ok_and(|store| store.config().codex_no_daemon) {
-        report.line(
-            Outcome::Ok,
-            "Codex",
-            "tracked tabs start it with --no-daemon, so kaeru knows each session's tab exactly",
-        );
+        if codex_help().is_some_and(|help| !codex::help_has_no_daemon(&help)) {
+            report.line(
+                Outcome::Note,
+                "Codex",
+                "this version has no --no-daemon, which came in Codex 0.156, so tracked tabs                  start it as it is. Update Codex to have kaeru add it.",
+            );
+        } else {
+            report.line(
+                Outcome::Ok,
+                "Codex",
+                "tracked tabs start it with --no-daemon, so kaeru knows each session's tab exactly",
+            );
+        }
     } else {
         report.line(
             Outcome::Note,
@@ -308,6 +317,20 @@ fn check_codex_mode(report: &mut Checklist) {
              kaeru options.",
         );
     }
+}
+
+/// Returns what `codex --help` prints, or `None` when Codex can't be run.
+fn codex_help() -> Option<String> {
+    let output = crate::tui::command_for(&["codex".into(), "--help".into()])
+        .ok()?
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// Returns whether Codex trusts kaeru's hook in `hooks.json`, as its
