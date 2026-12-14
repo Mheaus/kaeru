@@ -23,7 +23,7 @@ use ratatui::crossterm::{queue, terminal};
 use serde_json::{Value, json};
 use unicode_width::UnicodeWidthStr;
 
-use crate::agents::{claude, codex};
+use crate::agents::{claude, codex, copilot};
 use crate::store::Store;
 use profile::Profile;
 
@@ -33,6 +33,9 @@ const CLAUDE_HOOK: &str = "kaeru hook claude";
 /// The command that Codex's hook runs.
 const CODEX_HOOK: &str = "kaeru hook codex";
 
+/// The command that Copilot CLI's hook runs.
+const COPILOT_HOOK: &str = "kaeru hook copilot";
+
 /// The name of Codex's hook, which Codex shows when it asks you to trust the
 /// hook.
 const CODEX_HOOK_NAME: &str = "kaeru: remember this session's tab";
@@ -41,40 +44,60 @@ const CODEX_HOOK_NAME: &str = "kaeru: remember this session's tab";
 struct HookFile {
     /// The agent, as kaeru names it to you.
     agent: &'static str,
+    /// The agent's own folder, which exists once the agent ran here.
+    agent_dir: PathBuf,
     /// The file.
     path: PathBuf,
     /// The command that kaeru's hook runs.
     command: &'static str,
     /// The name of kaeru's hook, for an agent that shows hooks by name.
     name: Option<&'static str>,
+    /// Whether the file is kaeru's own, as Copilot CLI's `hooks/kaeru.json` is.
+    /// kaeru then keeps no copy of it, and takes it out when it holds no hook.
+    own_file: bool,
 }
 
 impl HookFile {
     /// Returns whether the agent is set up on this computer: its folder
     /// exists. An agent that never ran here has nothing to hook into.
     fn agent_is_set_up(&self) -> bool {
-        self.path.parent().is_some_and(Path::is_dir)
+        self.agent_dir.is_dir()
     }
 }
 
-/// Returns the agents' hook files: Claude Code's `settings.json`, and Codex's
-/// `hooks.json`.
+/// Returns the agents' hook files: Claude Code's `settings.json`, Codex's
+/// `hooks.json`, and a `hooks/kaeru.json` of its own for Copilot CLI, which
+/// reads every `.json` file in that folder.
 fn hook_files() -> Vec<HookFile> {
     let mut files = Vec::new();
     if let Some(dir) = claude::config_dir() {
         files.push(HookFile {
             agent: "Claude Code",
             path: dir.join("settings.json"),
+            agent_dir: dir,
             command: CLAUDE_HOOK,
             name: None,
+            own_file: false,
         });
     }
     if let Some(home) = codex::home_dir() {
         files.push(HookFile {
             agent: "Codex",
             path: home.join("hooks.json"),
+            agent_dir: home,
             command: CODEX_HOOK,
             name: Some(CODEX_HOOK_NAME),
+            own_file: false,
+        });
+    }
+    if let Some(home) = copilot::home_dir() {
+        files.push(HookFile {
+            agent: "Copilot CLI",
+            path: home.join("hooks").join("kaeru.json"),
+            agent_dir: home,
+            command: COPILOT_HOOK,
+            name: None,
+            own_file: true,
         });
     }
     files
@@ -618,7 +641,7 @@ pub fn uninstall() -> Result<()> {
         let change = hook_removal(file.command);
         if decide(approval, file.agent, &change, &file.path, "  Remove it?")? {
             hooks::remove_hook(&mut root, file.command);
-            write_json(&file.path, &root)?;
+            put_back(file, &root)?;
             let _ = fs::remove_file(backup_of(&file.path));
             list.part(Outcome::Removed, file.agent, "no longer runs kaeru's hook");
             removed += 1;
@@ -744,7 +767,7 @@ fn install_hook(list: &mut Checklist, file: &HookFile, approval: Approval) -> Re
     }
     hooks::add_hook(&mut root, file.command, file.name)
         .with_context(|| format!("can't add the hook to {}", file.path.display()))?;
-    if file.path.exists() {
+    if file.path.exists() && !file.own_file {
         fs::copy(&file.path, backup_of(&file.path))?;
         println!(
             "  The file as it was is kept as {}.",
@@ -866,6 +889,17 @@ fn read_json(path: &Path) -> Result<Value> {
     })
 }
 
+/// Writes an agent's hook file back after kaeru's hook was taken out of it.
+/// A file of kaeru's own that holds nothing else is taken out too, so that
+/// `kaeru uninstall` leaves nothing of kaeru's behind.
+fn put_back(file: &HookFile, root: &Value) -> Result<()> {
+    if file.own_file && root.as_object().is_some_and(serde_json::Map::is_empty) {
+        return fs::remove_file(&file.path)
+            .with_context(|| format!("can't remove {}", file.path.display()));
+    }
+    write_json(&file.path, root)
+}
+
 /// Writes a JSON file, indented as these files usually are.
 fn write_json(path: &Path, value: &Value) -> Result<()> {
     let mut text = serde_json::to_string_pretty(value)?;
@@ -936,8 +970,10 @@ mod tests {
         let files = [HookFile {
             agent: "Claude Code",
             path: dir.path().join("settings.json"),
+            agent_dir: dir.path().to_path_buf(),
             command: CLAUDE_HOOK,
             name: None,
+            own_file: false,
         }];
         let changes = planned_changes(&profiles, &files);
         let names: Vec<&str> = changes.iter().map(|change| change.name).collect();
@@ -955,10 +991,54 @@ mod tests {
         let missing = [HookFile {
             agent: "Claude Code",
             path: dir.path().join("absent").join("settings.json"),
+            agent_dir: dir.path().join("absent"),
             command: CLAUDE_HOOK,
             name: None,
+            own_file: false,
         }];
         assert!(planned_changes(&[], &missing).is_empty());
+    }
+
+    #[test]
+    fn copilot_gets_its_hook_file_before_its_hooks_folder_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = HookFile {
+            agent: "Copilot CLI",
+            path: dir.path().join("hooks").join("kaeru.json"),
+            agent_dir: dir.path().to_path_buf(),
+            command: COPILOT_HOOK,
+            name: None,
+            own_file: true,
+        };
+        assert!(file.agent_is_set_up());
+        let changes = planned_changes(&[], std::slice::from_ref(&file));
+        let names: Vec<&str> = changes.iter().map(|change| change.name).collect();
+        assert_eq!(names, ["Copilot CLI"]);
+        let mut root = json!({});
+        hooks::add_hook(&mut root, COPILOT_HOOK, None).unwrap();
+        write_json(&file.path, &root).unwrap();
+        assert!(planned_changes(&[], std::slice::from_ref(&file)).is_empty());
+        hooks::remove_hook(&mut root, COPILOT_HOOK);
+        put_back(&file, &root).unwrap();
+        assert!(!file.path.exists());
+    }
+
+    #[test]
+    fn a_shared_hook_file_stays_when_kaeru_s_hook_is_taken_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = HookFile {
+            agent: "Claude Code",
+            path: dir.path().join("settings.json"),
+            agent_dir: dir.path().to_path_buf(),
+            command: CLAUDE_HOOK,
+            name: None,
+            own_file: false,
+        };
+        let mut root = json!({});
+        hooks::add_hook(&mut root, CLAUDE_HOOK, None).unwrap();
+        hooks::remove_hook(&mut root, CLAUDE_HOOK);
+        put_back(&file, &root).unwrap();
+        assert_eq!(fs::read_to_string(&file.path).unwrap(), "{}\n");
     }
 
     #[test]
@@ -972,8 +1052,10 @@ mod tests {
         let files = [HookFile {
             agent: "Claude Code",
             path: dir.path().join("settings.json"),
+            agent_dir: dir.path().to_path_buf(),
             command: CLAUDE_HOOK,
             name: None,
+            own_file: false,
         }];
         assert!(planned_removals(&profiles, &files).is_empty());
         fs::write(

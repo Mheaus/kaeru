@@ -4,6 +4,7 @@
 
 pub mod claude;
 pub mod codex;
+pub mod copilot;
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
@@ -25,10 +26,11 @@ use crate::terminals::{self, Env};
 pub enum Agent {
     Claude,
     Codex,
+    Copilot,
 }
 
 /// The JSON that an agent's `SessionStart` hook reads on standard input.
-/// Claude Code and Codex send the same fields.
+/// Claude Code, Codex and Copilot CLI send the same fields.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 struct HookInput {
     /// The session's id, a UUID.
@@ -64,12 +66,13 @@ impl Agent {
         match self {
             Agent::Claude => "claude",
             Agent::Codex => "codex",
+            Agent::Copilot => "copilot",
         }
     }
 
     /// Returns the agent whose id is `id`, as notes store it.
     pub fn from_id(id: &str) -> Option<Agent> {
-        [Agent::Claude, Agent::Codex]
+        [Agent::Claude, Agent::Codex, Agent::Copilot]
             .into_iter()
             .find(|agent| agent.id() == id)
     }
@@ -79,6 +82,7 @@ impl Agent {
         match self {
             Agent::Claude => "Claude Code",
             Agent::Codex => "Codex",
+            Agent::Copilot => "Copilot CLI",
         }
     }
 
@@ -95,6 +99,8 @@ impl Agent {
             Agent::Claude => recorded
                 .or_else(|| claude::find_transcript(&claude::config_dir()?, &note.conversation)),
             Agent::Codex => recorded,
+            Agent::Copilot => recorded
+                .or_else(|| copilot::find_transcript(&copilot::home_dir()?, &note.conversation)),
         }
     }
 
@@ -105,6 +111,7 @@ impl Agent {
         match self {
             Agent::Claude => claude::resume_command(&note.conversation, exists),
             Agent::Codex => codex::resume_command(&note.conversation, exists),
+            Agent::Copilot => copilot::resume_command(&note.conversation, exists),
         }
     }
 
@@ -121,10 +128,19 @@ impl Agent {
         if !is_uuid(&input.session_id) {
             bail!("not a {} session id: {:?}", self.id(), input.session_id);
         }
+        // Copilot CLI sends no transcript path. The hook runs with Copilot
+        // CLI's environment, so its folder here is the session's own, even
+        // when COPILOT_HOME is set only for that session.
+        let transcript_path = input.transcript_path.or_else(|| match self {
+            Agent::Copilot => copilot::home_dir()
+                .map(|home| copilot::transcript_path(&home, &input.session_id))
+                .map(|path| path.display().to_string()),
+            Agent::Claude | Agent::Codex => None,
+        });
         Ok(SessionStart {
             session_id: input.session_id,
             cwd: input.cwd,
-            transcript_path: input.transcript_path,
+            transcript_path,
             source: input.source,
         })
     }
@@ -135,6 +151,7 @@ impl Agent {
         match self {
             Agent::Claude => claude::is_claude_process(&process.name, command_line),
             Agent::Codex => codex::is_codex_process(&process.name, command_line),
+            Agent::Copilot => copilot::is_copilot_process(&process.name, command_line),
         }
     }
 
@@ -146,6 +163,9 @@ impl Agent {
                 claude::is_interactive(process.command_line.as_deref().unwrap_or_default())
             }
             Agent::Codex => codex::is_interactive(&process.arguments),
+            Agent::Copilot => {
+                copilot::is_interactive(process.command_line.as_deref().unwrap_or_default())
+            }
         }
     }
 
@@ -154,7 +174,7 @@ impl Agent {
     fn registered_pid(self, session_id: &str) -> Option<u32> {
         match self {
             Agent::Claude => claude::registered_pid(&claude::config_dir()?, session_id),
-            Agent::Codex => None,
+            Agent::Codex | Agent::Copilot => None,
         }
     }
 }
@@ -514,6 +534,8 @@ fn first_line(path: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use crate::engine::note::{ProcessRef, TerminalRef};
     use crate::engine::rules::TerminalShape;
@@ -814,6 +836,39 @@ mod tests {
             assert_eq!(start.source.as_deref(), Some("startup"));
             assert!(start.transcript_path.unwrap().ends_with(".jsonl"));
         }
+    }
+
+    #[test]
+    fn copilot_input_gets_the_transcript_path_that_copilot_does_not_send() {
+        let json = format!(
+            r#"{{"hook_event_name":"SessionStart","session_id":"{ID}",
+                "timestamp":"1970-01-01T00:00:00.000Z","cwd":"/home/demo/code/mobile-app",
+                "source":"resume","initial_prompt":"hello"}}"#
+        );
+        let start = Agent::Copilot.parse(&json).unwrap();
+        assert_eq!(start.session_id, ID);
+        assert_eq!(start.cwd, "/home/demo/code/mobile-app");
+        assert_eq!(start.source.as_deref(), Some("resume"));
+        let transcript = start.transcript_path.unwrap();
+        let expected = Path::new("session-state").join(ID).join("events.jsonl");
+        assert!(Path::new(&transcript).ends_with(expected), "{transcript}");
+        let claude = Agent::Claude.parse(&json).unwrap();
+        assert_eq!(claude.transcript_path, None);
+    }
+
+    #[test]
+    fn the_copilot_process_is_recognized_and_prompt_runs_are_not_tabs() {
+        let table = FakeTable::new(&[
+            (30, None, "copilot", Some(3_000)),
+            (31, None, "copilot", Some(3_100)),
+        ])
+        .with_command_line(30, "copilot --resume")
+        .with_command_line(31, "copilot -p hello");
+        let tab = &lineage(&table, 30)[0];
+        let prompt = &lineage(&table, 31)[0];
+        assert!(Agent::Copilot.is_process(tab) && Agent::Copilot.is_interactive(tab));
+        assert!(Agent::Copilot.is_process(prompt) && !Agent::Copilot.is_interactive(prompt));
+        assert_eq!(Agent::from_id("copilot"), Some(Agent::Copilot));
     }
 
     #[test]
