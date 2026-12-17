@@ -8,6 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), as rule 8
 
 ## [Unreleased]
 
+### Added
+
+- Tabs and windows that you closed by mistake can come back: `kaeru` and `kaeru list` show the
+  last 20 closed tabs under Recently closed, until you restart the computer or sign out. They
+  start unchecked, and kaeru never offers them by itself. Bringing back a closed window is not
+  tested in a real terminal yet (verify).
+
 ### Changed
 
 - In Windows Terminal, kaeru opens all the restored tabs at once, in the window used last, and
