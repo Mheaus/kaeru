@@ -312,6 +312,12 @@ Ways to get what kaeru doesn't do yet.
   instead, with `/rename` in Claude Code. The agent shows that name as the tab's title when kaeru
   resumes the session. A tab renamed in the terminal keeps its name and ignores the agent's.
   Codex's way of naming a session works the same way (verify).
+- A window closed by mistake: in a terminal where one app runs all the windows, such as Windows
+  Terminal or iTerm2, closing one window while another stays open counts as closing its tabs, so
+  kaeru doesn't offer them. The agent sessions in them aren't lost, because each agent keeps its
+  conversations. Open a tab in the session's folder and pick it from the agent's list of recent
+  sessions: `claude --resume` in Claude Code, or `codex resume` in Codex, which lists the
+  sessions of the current folder (`--all` lists every folder).
 
 ## Roadmap
 
