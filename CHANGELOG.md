@@ -12,8 +12,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), as rule 8
 
 - Copilot CLI sessions: kaeru learns about them from Copilot CLI's `SessionStart` hook and resumes
   them with `copilot --resume <id>`. `kaeru install` adds the hook as a file of its own in
-  Copilot CLI's `hooks` folder, and `kaeru uninstall` deletes it. Bringing a session back in a
-  real terminal tab is not tested yet (verify).
+  Copilot CLI's `hooks` folder when the `copilot` command is on the PATH, and `kaeru uninstall`
+  deletes it. Bringing a session back in a real terminal tab is not tested yet (verify).
 
 ### Changed
 

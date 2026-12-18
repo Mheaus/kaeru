@@ -801,7 +801,9 @@ adopting open tabs, are choices rather than setup, so they are always asked on t
   it. Copilot CLI reads every `.json` file in its `hooks` folder, so its file is kaeru's own:
   kaeru keeps no copy of it, and `kaeru uninstall` deletes it. An agent whose folder doesn't
   exist isn't set up on the computer, so it gets no hook, even when the folder of its hook file
-  doesn't exist yet. When Codex's
+  doesn't exist yet. GitHub Copilot in an editor can make Copilot CLI's folder too, so Copilot
+  CLI also needs its `copilot` command on the PATH, or kaeru's file from an earlier install.
+  When Codex's
   `config.toml` declares hooks itself, kaeru asks you to add the hook there instead, because
   Codex warns when one folder has hooks in both files. Codex also writes which hooks you trust
   into `config.toml`, under `[hooks.state]`, which declares no hooks.

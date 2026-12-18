@@ -237,7 +237,9 @@ make and asks once whether to make them all, or answer `e` to decide on each one
   of its folder;
 - a `SessionStart` hook for each agent you use, Claude Code, Codex and Copilot CLI, which tells
   kaeru which conversation runs in which tab. It keeps a copy of each agent's file as it was.
-  For Copilot CLI, the hook is a file of its own, `hooks/kaeru.json` in Copilot CLI's folder.
+  For Copilot CLI, the hook is a file of its own, `hooks/kaeru.json` in Copilot CLI's folder,
+  so there is nothing to copy, and `kaeru uninstall` deletes it. kaeru adds it when the
+  `copilot` command is on your PATH, because Copilot in an editor can make that folder too.
 
 If you use Codex, it also asks whether the tabs it tracks should start Codex with
 `--no-daemon`. Otherwise Codex runs its sessions in a shared background server, which hides
