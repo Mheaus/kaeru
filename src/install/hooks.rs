@@ -1,6 +1,7 @@
-//! Agents' hook files, such as Claude Code's `settings.json` and Codex's
-//! `hooks.json`: adding kaeru's `SessionStart` hook, and taking it out again,
-//! without touching anything else in the file. Both files use the same shape:
+//! Agents' hook files, such as Claude Code's `settings.json`, Codex's
+//! `hooks.json` and Copilot CLI's `hooks/kaeru.json`: adding kaeru's
+//! `SessionStart` hook, and taking it out again, without touching anything
+//! else in the file. All of them use the same shape:
 //! `{"hooks": {"SessionStart": [{"hooks": [{"type": "command", ...}]}]}}`.
 //! Codex shows a hook's `statusMessage` as its name when it asks you to trust
 //! the hook, so kaeru's Codex hook has one.
