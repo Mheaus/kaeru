@@ -204,7 +204,11 @@ belongs to that tab and gets no note of its own.
 Each agent integration tells kaeru which conversation runs in which tab, and how to resume it.
 Agents that can run a command when a session starts or resumes call `kaeru hook <agent>` from
 that hook, with details about the session, such as its id and folder, as JSON on standard input.
-Claude Code and Codex both have such a hook, `SessionStart`, and both send the same fields.
+Claude Code, Codex and Copilot CLI all have such a hook, `SessionStart`, and all send the same
+fields. Copilot CLI sends them under Claude Code's names to a hook declared under Claude Code's
+event name, and in the same file shape, so kaeru writes that shape to its own file in Copilot
+CLI's `hooks` folder. Copilot CLI sends no `transcript_path`: the conversation is
+`session-state/<id>/events.jsonl` in its folder.
 Codex runs a hook only after you trust it: it asks about a new hook when it starts, showing the
 hook's `statusMessage` as its name, and its `/hooks` screen lists them all. On Windows, Codex's
 npm launcher runs in Node and starts the native `codex.exe`, which runs the hook through
@@ -213,8 +217,8 @@ npm launcher runs in Node and starts the native `codex.exe`, which runs the hook
 The hook walks up the process tree to find the agent's process, and above it the tab: the shell
 that the terminal started, which the agent runs in, possibly through other shells. It writes an
 agent note, which replaces any earlier note of the same conversation. Runs that aren't
-interactive sessions, such as `claude -p` or `codex exec`, are ignored, and so are sessions
-outside a tab of a known terminal. A Codex session that Codex's shared server runs is found
+interactive sessions, such as `claude -p`, `codex exec` or `copilot -p`, are ignored, and so
+are sessions outside a tab of a known terminal. A Codex session that Codex's shared server runs is found
 another way, which [Codex's shared server](#codexs-shared-server) describes.
 
 When the lineage doesn't reach a terminal, as for an agent in mintty, whose lineage ends at the
@@ -793,10 +797,16 @@ adopting open tabs, are choices rather than setup, so they are always asked on t
   `~/.bashrc`, and says what to add when it doesn't. Git Bash writes such a `~/.bash_profile`
   itself when there is none.
 - Agents' hook files: Claude Code's `settings.json` in its config folder (`CLAUDE_CONFIG_DIR`, or
-  `~/.claude`), and Codex's `hooks.json` in its home folder (`CODEX_HOME`, or `~/.codex`). kaeru
-  adds a `SessionStart` hook that runs `kaeru hook claude` or `kaeru hook codex`, keeps the
-  rest of the file and its key order, and keeps a copy of the file as it was next to it. An
-  agent whose folder doesn't exist isn't set up on the computer, so it gets no hook. When Codex's
+  `~/.claude`), Codex's `hooks.json` in its home folder (`CODEX_HOME`, or `~/.codex`), and
+  `hooks/kaeru.json` in Copilot CLI's folder (`COPILOT_HOME`, or `~/.copilot`). kaeru adds a
+  `SessionStart` hook that runs `kaeru hook claude`, `kaeru hook codex` or `kaeru hook copilot`,
+  keeps the rest of the file and its key order, and keeps a copy of the file as it was next to
+  it. Copilot CLI reads every `.json` file in its `hooks` folder, so its file is kaeru's own:
+  kaeru keeps no copy of it, and `kaeru uninstall` deletes it. An agent whose folder doesn't
+  exist isn't set up on the computer, so it gets no hook, even when the folder of its hook file
+  doesn't exist yet. GitHub Copilot in an editor can make Copilot CLI's folder too, so Copilot
+  CLI also needs its `copilot` command on the PATH, or kaeru's file from an earlier install.
+  When Codex's
   `config.toml` declares hooks itself, kaeru asks you to add the hook there instead, because
   Codex warns when one folder has hooks in both files. Codex also writes which hooks you trust
   into `config.toml`, under `[hooks.state]`, which declares no hooks.

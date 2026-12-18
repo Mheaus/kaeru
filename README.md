@@ -238,8 +238,11 @@ make and asks once whether to make them all, or answer `e` to decide on each one
 
 - the line in your shell's startup file, which tells kaeru about each new tab and keeps track
   of its folder;
-- a `SessionStart` hook for each agent you use, Claude Code and Codex, which tells kaeru which
-  conversation runs in which tab. It keeps a copy of each agent's file as it was.
+- a `SessionStart` hook for each agent you use, Claude Code, Codex and Copilot CLI, which tells
+  kaeru which conversation runs in which tab. It keeps a copy of each agent's file as it was.
+  For Copilot CLI, the hook is a file of its own, `hooks/kaeru.json` in Copilot CLI's folder,
+  so there is nothing to copy, and `kaeru uninstall` deletes it. kaeru adds it when the
+  `copilot` command is on your PATH, because Copilot in an editor can make that folder too.
 
 If you use Codex, it also asks whether the tabs it tracks should start Codex with
 `--no-daemon`. Otherwise Codex runs its sessions in a shared background server, which hides
@@ -255,6 +258,8 @@ If you use Codex, start it once afterwards. It asks about the new kaeru hook: tr
 Codex runs a new hook only after you trust it. Codex's `/hooks` lists it too. Codex runs the
 hook at a session's first message, so kaeru learns about a Codex session once you sent one;
 until then, its tab comes back as a plain shell. Claude Code runs its hook as soon as it starts.
+Copilot CLI also runs its hook at a session's first message, for a new session and for one that
+you resume, so its tab comes back as a plain shell until then too.
 
 ## Commands
 
@@ -332,7 +337,12 @@ kaeru is built in milestones. Each milestone is finished and tested before the n
 | M7 | Popular add-ons of each shell and terminal, one at a time, such as Oh My Zsh, Powerlevel10k, Oh My Posh and starship, and tmux: its sessions come back with their windows and panes after a restart, with each pane's agent session resumed | in progress: Powerlevel10k's instant prompt works with kaeru |
 
 `kaeru adopt` is tested on Windows. On macOS and Linux it is built on the same process
-information, but not yet tested on a real Mac or Linux desktop (verify).
+information, but not yet tested on a real Mac or Linux desktop (verify). It doesn't find Copilot CLI
+sessions yet: their tabs come back once each session gets a message after kaeru is set up.
+
+Copilot CLI sessions are built on the same hook as Claude Code's. kaeru reads Copilot CLI's hook
+input and finds its process on macOS, but bringing a session back in a real terminal tab is not
+tested yet on any system (verify).
 
 Later: the classic Windows console, more agents (such as Gemini CLI), re-running the command a tab
 was running, the terminals' own split panes, more package managers (winget, which is in review,
